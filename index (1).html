@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Word Duel - 2-Player Word Guess Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        wordle: {
+                            bg: '#121213',
+                            surface: '#1a1a1b',
+                            border: '#3a3a3c',
+                            borderActive: '#565758',
+                            green: '#538d4e',
+                            yellow: '#b59f3b',
+                            gray: '#3a3a3c',
+                            key: '#818384',
+                            text: '#ffffff',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #121213;
+            color: #ffffff;
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        @keyframes flipIn {
+            0% { transform: rotateX(0deg); }
+            50% { transform: rotateX(90deg); }
+            100% { transform: rotateX(0deg); }
+        }
+        .tile-pop {
+            animation: pop 0.12s ease-in-out;
+        }
+        .tile-flip {
+            animation: flipIn 0.45s ease-in-out;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-5px); }
+            40%, 80% { transform: translateX(5px); }
+        }
+        .shake {
+            animation: shake 0.35s ease-in-out;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #121213;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #3a3a3c;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between bg-wordle-bg text-wordle-text font-sans antialiased overflow-x-hidden">
+
+    <!-- Header -->
+    <header class="w-full border-b border-wordle-border bg-wordle-bg/95 backdrop-blur sticky top-0 z-30">
+        <div class="max-w-lg mx-auto px-4 h-14 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <div class="grid grid-cols-2 gap-0.5 w-6 h-6">
+                    <div class="bg-wordle-green rounded-[2px]"></div>
+                    <div class="bg-wordle-yellow rounded-[2px]"></div>
+                    <div class="bg-wordle-gray rounded-[2px]"></div>
+                    <div class="bg-wordle-green rounded-[2px]"></div>
+                </div>
+                <h1 class="text-lg sm:text-xl font-extrabold tracking-wider uppercase">Word Duel</h1>
+            </div>
+            <div id="roomBadge" class="hidden items-center gap-2 bg-wordle-surface border border-wordle-border px-2.5 py-1 rounded-lg text-xs">
+                <span class="text-gray-400">ROOM:</span>
+                <span id="headerRoomCode" class="font-bold tracking-widest text-white">----</span>
+                <button id="copyRoomBtn" title="Copy Room Code" class="text-gray-400 hover:text-white transition p-0.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                    </svg>
+                </button>
+            </div>
+            <button id="leaveRoomBtn" class="hidden text-xs font-medium text-gray-400 hover:text-red-400 transition px-2 py-1 rounded border border-transparent hover:border-red-900/50">
+                Leave
+            </button>
+        </div>
+    </header>
+
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-xs px-4"></div>
+
+    <!-- Main App Container -->
+    <main class="flex-1 w-full max-w-lg mx-auto px-3 py-4 flex flex-col items-center justify-center relative">
+
+        <!-- Loading View -->
+        <div id="loadingView" class="flex flex-col items-center justify-center gap-3 py-20">
+            <div class="w-8 h-8 border-4 border-wordle-green border-t-transparent rounded-full animate-spin"></div>
+            <p class="text-sm text-gray-400 font-medium">Connecting to game server...</p>
+        </div>
+
+        <!-- 1. Lobby View -->
+        <div id="lobbyView" class="hidden w-full max-w-sm flex flex-col gap-6 py-4">
+            <div class="text-center space-y-2">
+                <h2 class="text-2xl font-bold tracking-tight">2-Player Word Guess</h2>
+                <p class="text-sm text-gray-400">One player sets a secret 5-letter word. The other has <span class="text-white font-semibold">5 chances</span> to crack it in real-time!</p>
+            </div>
+
+            <!-- Create Room Card -->
+            <div class="bg-wordle-surface border border-wordle-border rounded-2xl p-5 shadow-lg space-y-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-wordle-green/20 text-wordle-green flex items-center justify-center font-bold text-lg">1</div>
+                    <div>
+                        <h3 class="font-bold text-base">Create Private Room</h3>
+                        <p class="text-xs text-gray-400">You will be the first Word Setter</p>
+                    </div>
+                </div>
+                <button id="createRoomBtn" class="w-full bg-wordle-green hover:bg-[#61a15b] active:scale-[0.98] text-white font-bold py-3 rounded-xl transition shadow-md">
+                    Create New Room
+                </button>
+            </div>
+
+            <div class="flex items-center gap-3 text-gray-500 text-xs font-semibold uppercase">
+                <div class="flex-1 h-px bg-wordle-border"></div>
+                <span>OR</span>
+                <div class="flex-1 h-px bg-wordle-border"></div>
+            </div>
+
+            <!-- Join Room Card -->
+            <div class="bg-wordle-surface border border-wordle-border rounded-2xl p-5 shadow-lg space-y-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-wordle-yellow/20 text-wordle-yellow flex items-center justify-center font-bold text-lg">2</div>
+                    <div>
+                        <h3 class="font-bold text-base">Join Friend's Room</h3>
+                        <p class="text-xs text-gray-400">Enter the 5-character room code</p>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <input type="text" id="joinCodeInput" maxlength="5" placeholder="CODE"
+                        class="flex-1 bg-wordle-bg border border-wordle-border focus:border-wordle-yellow rounded-xl px-4 py-3 text-center font-bold tracking-[0.25em] uppercase text-white placeholder-gray-600 outline-none transition">
+                    <button id="joinRoomBtn" class="bg-wordle-yellow hover:bg-[#c8b144] active:scale-[0.98] text-white font-bold px-6 py-3 rounded-xl transition shadow-md">
+                        Join
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. Waiting Room / Secret Word Entry View -->
+        <div id="setupView" class="hidden w-full max-w-sm flex flex-col gap-5 py-2">
+            <div class="bg-wordle-surface border border-wordle-border rounded-2xl p-4 text-center space-y-1">
+                <p class="text-xs uppercase tracking-wider font-semibold text-gray-400">Round <span id="setupRoundNum">1</span></p>
+                <div class="flex items-center justify-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full" id="p2StatusDot"></span>
+                    <p id="p2StatusText" class="text-sm font-medium text-gray-200">Waiting for friend to join...</p>
+                </div>
+            </div>
+
+            <div id="shareCodeBox" class="bg-wordle-surface/70 border border-dashed border-wordle-borderActive rounded-2xl p-4 flex flex-col items-center gap-2">
+                <span class="text-xs text-gray-400">Share this code with your friend:</span>
+                <div class="flex items-center gap-3">
+                    <span id="setupRoomCodeDisplay" class="text-3xl font-extrabold tracking-[0.3em] text-white pl-2">-----</span>
+                    <button id="setupCopyBtn" class="bg-wordle-border hover:bg-wordle-borderActive text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+                        Copy
+                    </button>
+                </div>
+            </div>
+
+            <div id="setterFormCard" class="hidden bg-wordle-surface border border-wordle-border rounded-2xl p-5 space-y-4 shadow-lg">
+                <div class="text-center">
+                    <span class="inline-block bg-wordle-green/20 text-wordle-green text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-2">Your Role: Word Setter</span>
+                    <h3 class="text-lg font-bold">Enter Secret 5-Letter Word</h3>
+                    <p class="text-xs text-gray-400 mt-1">Your friend will have 5 attempts to guess this word. They cannot see it!</p>
+                </div>
+                <form id="secretWordForm" class="space-y-3">
+                    <input type="text" id="secretWordInput" maxlength="5" autocomplete="off" placeholder="e.g. LIGHT"
+                        class="w-full bg-wordle-bg border-2 border-wordle-border focus:border-wordle-green rounded-xl px-4 py-3.5 text-center text-2xl font-extrabold tracking-[0.35em] uppercase text-white placeholder-gray-600 outline-none transition">
+                    <button type="submit" id="submitSecretBtn" class="w-full bg-wordle-green hover:bg-[#61a15b] active:scale-[0.98] text-white font-bold py-3.5 rounded-xl transition shadow-md">
+                        Lock In Secret Word
+                    </button>
+                </form>
+            </div>
+
+            <div id="guesserWaitCard" class="hidden bg-wordle-surface border border-wordle-border rounded-2xl p-8 text-center space-y-3 shadow-lg">
+                <div class="w-12 h-12 rounded-full bg-wordle-yellow/20 text-wordle-yellow flex items-center justify-center mx-auto">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <span class="inline-block bg-wordle-yellow/20 text-wordle-yellow text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full">Your Role: Guesser</span>
+                <h3 class="text-lg font-bold">Opponent is choosing a word...</h3>
+                <p class="text-xs text-gray-400">Get ready! You will have 5 chances to guess their 5-letter secret word.</p>
+            </div>
+        </div>
+
+        <!-- 3. Active Game View -->
+        <div id="gameView" class="hidden w-full flex flex-col items-center justify-between flex-1 gap-3">
+            <div class="w-full flex items-center justify-between bg-wordle-surface border border-wordle-border rounded-xl px-3.5 py-2">
+                <div class="flex items-center gap-2">
+                    <span id="roleBadge" class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-wordle-green/20 text-wordle-green">Guesser</span>
+                    <span class="text-xs text-gray-400 font-medium">Round <span id="gameRoundNum" class="text-white">1</span></span>
+                </div>
+                <div class="text-xs font-semibold">
+                    <span class="text-gray-400">Attempts left: </span>
+                    <span id="attemptsLeft" class="text-white font-bold">5</span>
+                </div>
+            </div>
+
+            <div id="setterSecretBanner" class="hidden w-full bg-wordle-surface/90 border border-wordle-green/40 rounded-xl px-4 py-2 flex items-center justify-between">
+                <span class="text-xs text-gray-300 font-medium">Your Secret Word (Live View):</span>
+                <span id="setterSecretDisplay" class="text-base font-extrabold tracking-[0.25em] text-wordle-green uppercase">-----</span>
+            </div>
+
+            <div id="boardContainer" class="w-full max-w-[300px] sm:max-w-[320px] grid grid-rows-5 gap-1.5 sm:gap-2 my-1"></div>
+
+            <div class="flex items-center justify-center gap-4 text-[11px] text-gray-400">
+                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-wordle-green"></span> Correct spot</div>
+                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-wordle-yellow"></span> Wrong spot</div>
+                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-wordle-gray"></span> Not in word</div>
+            </div>
+
+            <div id="resultCard" class="hidden w-full max-w-sm bg-wordle-surface border border-wordle-border rounded-2xl p-4 text-center space-y-3 shadow-xl">
+                <h3 id="resultTitle" class="text-xl font-extrabold">Guesser Wins!</h3>
+                <p id="resultSubtitle" class="text-sm text-gray-300">The secret word was <span id="revealedWord" class="font-bold tracking-widest text-wordle-green uppercase">LIGHT</span></p>
+                <button id="playAgainBtn" class="w-full bg-wordle-green hover:bg-[#61a15b] active:scale-[0.98] text-white font-bold py-3 rounded-xl transition shadow-md">
+                    Play Again (Swap Roles)
+                </button>
+            </div>
+
+            <div id="keyboardContainer" class="w-full max-w-lg flex flex-col gap-1.5 pt-2 pb-1"></div>
+
+            <div id="setterFooterNote" class="hidden text-center py-3">
+                <p class="text-xs text-gray-400 animate-pulse">Watching opponent's guesses in real-time...</p>
+            </div>
+        </div>
+
+    </main>
+
+    <footer class="w-full py-2 text-center text-[11px] text-gray-600">
+        Real-time 2-player multiplayer • Share room code with a friend
+    </footer>
+
+    <!-- Firebase SDK & Game Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAnalytics, isSupported as isAnalyticsSupported } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Your web app's Firebase configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyAwlxsZPXIX0jbWoGugq_RequNTCD7tEGM",
+            authDomain: "dev-word-game.firebaseapp.com",
+            projectId: "dev-word-game",
+            storageBucket: "dev-word-game.firebasestorage.app",
+            messagingSenderId: "558888583072",
+            appId: "1:558888583072:web:a504bab2ffc7e1287daec5",
+            measurementId: "G-XQ5RPQYGV5"
+        };
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : firebaseConfig.projectId;
+        const app = initializeApp(firebaseConfig);
+        isAnalyticsSupported().then((supported) => {
+            if (supported) getAnalytics(app);
+        }).catch(() => {});
+
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        const WORD_LENGTH = 5;
+        const MAX_ATTEMPTS = 5;
+        const KEYBOARD_ROWS = [
+            ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+            ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+            ['ENTER', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'BACK']
+        ];
+
+        let currentUser = null;
+        let currentRoomCode = null;
+        let roomUnsubscribe = null;
+        let roomData = null;
+        let currentGuess = '';
+        let keyStates = {};
+
+        // DOM Elements
+        const loadingView = document.getElementById('loadingView');
+        const lobbyView = document.getElementById('lobbyView');
+        const setupView = document.getElementById('setupView');
+        const gameView = document.getElementById('gameView');
+
+        const roomBadge = document.getElementById('roomBadge');
+        const headerRoomCode = document.getElementById('headerRoomCode');
+        const copyRoomBtn = document.getElementById('copyRoomBtn');
+        const leaveRoomBtn = document.getElementById('leaveRoomBtn');
+
+        const createRoomBtn = document.getElementById('createRoomBtn');
+        const joinCodeInput = document.getElementById('joinCodeInput');
+        const joinRoomBtn = document.getElementById('joinRoomBtn');
+
+        const setupRoundNum = document.getElementById('setupRoundNum');
+        const p2StatusDot = document.getElementById('p2StatusDot');
+        const p2StatusText = document.getElementById('p2StatusText');
+        const shareCodeBox = document.getElementById('shareCodeBox');
+        const setupRoomCodeDisplay = document.getElementById('setupRoomCodeDisplay');
+        const setupCopyBtn = document.getElementById('setupCopyBtn');
+        const setterFormCard = document.getElementById('setterFormCard');
+        const guesserWaitCard = document.getElementById('guesserWaitCard');
+        const secretWordForm = document.getElementById('secretWordForm');
+        const secretWordInput = document.getElementById('secretWordInput');
+
+        const roleBadge = document.getElementById('roleBadge');
+        const gameRoundNum = document.getElementById('gameRoundNum');
+        const attemptsLeft = document.getElementById('attemptsLeft');
+        const setterSecretBanner = document.getElementById('setterSecretBanner');
+        const setterSecretDisplay = document.getElementById('setterSecretDisplay');
+        const boardContainer = document.getElementById('boardContainer');
+        const resultCard = document.getElementById('resultCard');
+        const resultTitle = document.getElementById('resultTitle');
+        const revealedWord = document.getElementById('revealedWord');
+        const playAgainBtn = document.getElementById('playAgainBtn');
+        const keyboardContainer = document.getElementById('keyboardContainer');
+        const setterFooterNote = document.getElementById('setterFooterNote');
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const bgClass = type === 'error' ? 'bg-red-600' : type === 'success' ? 'bg-wordle-green' : 'bg-gray-100 text-gray-900';
+            const textClass = type === 'info' ? 'text-gray-900' : 'text-white';
+            toast.className = `${bgClass} ${textClass} px-4 py-2 rounded-xl text-xs font-bold shadow-xl transition-all duration-300 opacity-0 -translate-y-2 text-center`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('opacity-0', '-translate-y-2');
+            });
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2500);
+        }
+
+        async function copyToClipboard(text) {
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(text);
+                } else {
+                    const textarea = document.createElement('textarea');
+                    textarea.value = text;
+                    textarea.style.position = 'fixed';
+                    textarea.style.opacity = '0';
+                    document.body.appendChild(textarea);
+                    textarea.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(textarea);
+                }
+                showToast(`Room code ${text} copied!`, 'success');
+            } catch {
+                showToast('Failed to copy code', 'error');
+            }
+        }
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 5; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        function evaluateGuess(guess, secret) {
+            const result = Array(WORD_LENGTH).fill('gray');
+            const secretChars = secret.split('');
+            const guessChars = guess.split('');
+            const usedSecret = Array(WORD_LENGTH).fill(false);
+
+            for (let i = 0; i < WORD_LENGTH; i++) {
+                if (guessChars[i] === secretChars[i]) {
+                    result[i] = 'green';
+                    usedSecret[i] = true;
+                }
+            }
+            for (let i = 0; i < WORD_LENGTH; i++) {
+                if (result[i] === 'green') continue;
+                for (let j = 0; j < WORD_LENGTH; j++) {
+                    if (!usedSecret[j] && guessChars[i] === secretChars[j]) {
+                        result[i] = 'yellow';
+                        usedSecret[j] = true;
+                        break;
+                    }
+                }
+            }
+            return result;
+        }
+
+        function getRoomRef(code) {
+            return doc(db, 'artifacts', appId, 'public', 'data', 'word_duel_rooms', code);
+        }
+
+        async function initAuth() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+                showView('lobby');
+            } catch (err) {
+                console.error("Auth error:", err);
+                loadingView.querySelector('p').textContent = "Auth failed. Enable Anonymous Auth in Firebase.";
+                showToast("Connection failed. Check Firebase Auth.", "error");
+            }
+        }
+
+        function showView(viewName) {
+            loadingView.classList.add('hidden');
+            lobbyView.classList.add('hidden');
+            setupView.classList.add('hidden');
+            gameView.classList.add('hidden');
+
+            if (viewName === 'lobby') {
+                lobbyView.classList.remove('hidden');
+                roomBadge.classList.add('hidden');
+                roomBadge.classList.remove('flex');
+                leaveRoomBtn.classList.add('hidden');
+            } else if (viewName === 'setup') {
+                setupView.classList.remove('hidden');
+                roomBadge.classList.remove('hidden');
+                roomBadge.classList.add('flex');
+                leaveRoomBtn.classList.remove('hidden');
+            } else if (viewName === 'game') {
+                gameView.classList.remove('hidden');
+                roomBadge.classList.remove('hidden');
+                roomBadge.classList.add('flex');
+                leaveRoomBtn.classList.remove('hidden');
+            }
+        }
+
+        createRoomBtn.addEventListener('click', async () => {
+            if (!currentUser) return;
+            createRoomBtn.disabled = true;
+            createRoomBtn.textContent = 'Creating...';
+            try {
+                const code = generateRoomCode();
+                const roomRef = getRoomRef(code);
+                await setDoc(roomRef, {
+                    roomCode: code,
+                    player1: currentUser.uid,
+                    player2: null,
+                    setterId: currentUser.uid,
+                    guesserId: null,
+                    secretWord: '',
+                    guesses: [],
+                    status: 'setting_word',
+                    round: 1,
+                    updatedAt: Date.now()
+                });
+                joinRoomSession(code);
+            } catch (err) {
+                console.error("Create room error:", err);
+                showToast("Could not create room", "error");
+            } finally {
+                createRoomBtn.disabled = false;
+                createRoomBtn.textContent = 'Create New Room';
+            }
+        });
+
+        joinRoomBtn.addEventListener('click', async () => {
+            if (!currentUser) return;
+            const code = joinCodeInput.value.trim().toUpperCase();
+            if (code.length !== 5) {
+                showToast("Enter a 5-character code", "error");
+                return;
+            }
+            joinRoomBtn.disabled = true;
+            joinRoomBtn.textContent = '...';
+            try {
+                const roomRef = getRoomRef(code);
+                const snap = await getDoc(roomRef);
+                if (!snap.exists()) {
+                    showToast("Room not found!", "error");
+                    return;
+                }
+                const data = snap.data();
+                if (data.player1 !== currentUser.uid && data.player2 !== currentUser.uid) {
+                    if (data.player2) {
+                        showToast("Room is already full (2 players)!", "error");
+                        return;
+                    }
+                    await updateDoc(roomRef, {
+                        player2: currentUser.uid,
+                        guesserId: data.setterId === data.player1 ? currentUser.uid : data.player1,
+                        updatedAt: Date.now()
+                    });
+                }
+                joinRoomSession(code);
+            } catch (err) {
+                console.error("Join room error:", err);
+                showToast("Could not join room", "error");
+            } finally {
+                joinRoomBtn.disabled = false;
+                joinRoomBtn.textContent = 'Join';
+            }
+        });
+
+        joinCodeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') joinRoomBtn.click();
+        });
+
+        function joinRoomSession(code) {
+            currentRoomCode = code;
+            headerRoomCode.textContent = code;
+            setupRoomCodeDisplay.textContent = code;
+            currentGuess = '';
+            keyStates = {};
+
+            if (roomUnsubscribe) roomUnsubscribe();
+            const roomRef = getRoomRef(code);
+            roomUnsubscribe = onSnapshot(roomRef, (snap) => {
+                if (!snap.exists()) {
+                    showToast("Room was closed", "error");
+                    leaveRoom();
+                    return;
+                }
+                const prevRound = roomData?.round;
+                roomData = snap.data();
+                if (prevRound !== undefined && roomData.round !== prevRound) {
+                    currentGuess = '';
+                    keyStates = {};
+                }
+                renderRoom();
+            }, (err) => {
+                console.error("Snapshot error:", err);
+                showToast("Real-time sync error", "error");
+            });
+        }
+
+        async function leaveRoom() {
+            if (currentRoomCode && currentUser && roomData) {
+                try {
+                    const roomRef = getRoomRef(currentRoomCode);
+                    if (roomData.player2 === currentUser.uid) {
+                        await updateDoc(roomRef, { player2: null, guesserId: null, updatedAt: Date.now() });
+                    }
+                } catch {
+                    // ignore cleanup error
+                }
+            }
+            if (roomUnsubscribe) {
+                roomUnsubscribe();
+                roomUnsubscribe = null;
+            }
+            currentRoomCode = null;
+            roomData = null;
+            currentGuess = '';
+            keyStates = {};
+            joinCodeInput.value = '';
+            showView('lobby');
+        }
+
+        leaveRoomBtn.addEventListener('click', leaveRoom);
+        copyRoomBtn.addEventListener('click', () => currentRoomCode && copyToClipboard(currentRoomCode));
+        setupCopyBtn.addEventListener('click', () => currentRoomCode && copyToClipboard(currentRoomCode));
+
+        secretWordForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!currentUser || !currentRoomCode || !roomData) return;
+            const word = secretWordInput.value.trim().toUpperCase();
+            if (!/^[A-Z]{5}$/.test(word)) {
+                secretWordInput.classList.add('shake');
+                setTimeout(() => secretWordInput.classList.remove('shake'), 350);
+                showToast("Enter exactly 5 English letters!", "error");
+                return;
+            }
+            try {
+                await updateDoc(getRoomRef(currentRoomCode), {
+                    secretWord: word,
+                    guesses: [],
+                    status: 'playing',
+                    updatedAt: Date.now()
+                });
+                secretWordInput.value = '';
+                showToast("Secret word locked in!", "success");
+            } catch (err) {
+                console.error("Submit secret word error:", err);
+                showToast("Failed to save secret word", "error");
+            }
+        });
+
+        async function submitGuess() {
+            if (!currentUser || !currentRoomCode || !roomData) return;
+            if (roomData.status !== 'playing' || roomData.setterId === currentUser.uid) return;
+            if (currentGuess.length !== WORD_LENGTH) {
+                const rowIdx = roomData.guesses.length;
+                const rowEl = document.getElementById(`row-${rowIdx}`);
+                if (rowEl) {
+                    rowEl.classList.add('shake');
+                    setTimeout(() => rowEl.classList.remove('shake'), 350);
+                }
+                showToast("Not enough letters!", "error");
+                return;
+            }
+
+            const guessWord = currentGuess.toUpperCase();
+            const colors = evaluateGuess(guessWord, roomData.secretWord);
+            const newGuesses = [...(roomData.guesses || []), { word: guessWord, colors }];
+
+            let newStatus = 'playing';
+            if (colors.every(c => c === 'green')) newStatus = 'won';
+            else if (newGuesses.length >= MAX_ATTEMPTS) newStatus = 'lost';
+
+            currentGuess = '';
+            try {
+                await updateDoc(getRoomRef(currentRoomCode), {
+                    guesses: newGuesses,
+                    status: newStatus,
+                    updatedAt: Date.now()
+                });
+            } catch (err) {
+                console.error("Submit guess error:", err);
+                showToast("Failed to submit guess", "error");
+            }
+        }
+
+        function handleKeyPress(key) {
+            if (!roomData || roomData.status !== 'playing') return;
+            if (roomData.setterId === currentUser.uid) return;
+
+            if (key === 'ENTER') {
+                submitGuess();
+            } else if (key === 'BACK' || key === 'BACKSPACE') {
+                if (currentGuess.length > 0) {
+                    currentGuess = currentGuess.slice(0, -1);
+                    renderBoard();
+                }
+            } else if (/^[A-Z]$/.test(key)) {
+                if (currentGuess.length < WORD_LENGTH) {
+                    currentGuess += key;
+                    renderBoard(true);
+                }
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (document.activeElement.tagName === 'INPUT') return;
+            const key = e.key.toUpperCase();
+            if (key === 'ENTER' || key === 'BACKSPACE' || /^[A-Z]$/.test(key)) {
+                handleKeyPress(key);
+            }
+        });
+
+        playAgainBtn.addEventListener('click', async () => {
+            if (!currentUser || !currentRoomCode || !roomData) return;
+            try {
+                const newSetterId = roomData.guesserId || (roomData.setterId === roomData.player1 ? roomData.player2 : roomData.player1);
+                const newGuesserId = roomData.setterId;
+                await updateDoc(getRoomRef(currentRoomCode), {
+                    setterId: newSetterId,
+                    guesserId: newGuesserId,
+                    secretWord: '',
+                    guesses: [],
+                    status: 'setting_word',
+                    round: (roomData.round || 1) + 1,
+                    updatedAt: Date.now()
+                });
+                showToast("Roles swapped! New round started.", "success");
+            } catch (err) {
+                console.error("Rematch error:", err);
+                showToast("Failed to start new round", "error");
+            }
+        });
+
+        function buildKeyboard() {
+            keyboardContainer.innerHTML = '';
+            KEYBOARD_ROWS.forEach(row => {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'flex justify-center gap-1 sm:gap-1.5 w-full';
+                row.forEach(key => {
+                    const btn = document.createElement('button');
+                    btn.dataset.key = key;
+                    btn.textContent = key === 'BACK' ? '⌫' : key;
+                    const isWide = key === 'ENTER' || key === 'BACK';
+                    btn.className = `${isWide ? 'px-2.5 sm:px-4 text-[11px] sm:text-xs' : 'flex-1 max-w-[42px] text-xs sm:text-sm'} h-12 sm:h-14 rounded-md font-bold uppercase transition active:scale-95 flex items-center justify-center bg-wordle-key text-white`;
+                    btn.addEventListener('click', () => handleKeyPress(key));
+                    rowDiv.appendChild(btn);
+                });
+                keyboardContainer.appendChild(rowDiv);
+            });
+        }
+
+        function updateKeyboardColors() {
+            keyStates = {};
+            const guesses = roomData?.guesses || [];
+            guesses.forEach(g => {
+                for (let i = 0; i < WORD_LENGTH; i++) {
+                    const letter = g.word[i];
+                    const color = g.colors[i];
+                    const prev = keyStates[letter];
+                    if (color === 'green') keyStates[letter] = 'green';
+                    else if (color === 'yellow' && prev !== 'green') keyStates[letter] = 'yellow';
+                    else if (color === 'gray' && !prev) keyStates[letter] = 'gray';
+                }
+            });
+
+            keyboardContainer.querySelectorAll('button').forEach(btn => {
+                const key = btn.dataset.key;
+                btn.classList.remove('bg-wordle-key', 'bg-wordle-green', 'bg-wordle-yellow', 'bg-wordle-gray');
+                if (keyStates[key] === 'green') btn.classList.add('bg-wordle-green');
+                else if (keyStates[key] === 'yellow') btn.classList.add('bg-wordle-yellow');
+                else if (keyStates[key] === 'gray') btn.classList.add('bg-wordle-gray');
+                else btn.classList.add('bg-wordle-key');
+            });
+        }
+
+        function renderBoard(animateLastTile = false) {
+            boardContainer.innerHTML = '';
+            const guesses = roomData?.guesses || [];
+            const isSetter = roomData?.setterId === currentUser?.uid;
+            const isPlaying = roomData?.status === 'playing';
+
+            for (let r = 0; r < MAX_ATTEMPTS; r++) {
+                const rowDiv = document.createElement('div');
+                rowDiv.id = `row-${r}`;
+                rowDiv.className = 'grid grid-cols-5 gap-1.5 sm:gap-2';
+
+                const submittedGuess = guesses[r];
+                const isCurrentRow = (r === guesses.length) && isPlaying && !isSetter;
+
+                for (let c = 0; c < WORD_LENGTH; c++) {
+                    const tile = document.createElement('div');
+                    let letter = '';
+                    let bgClass = 'bg-transparent border-2 border-wordle-border';
+
+                    if (submittedGuess) {
+                        letter = submittedGuess.word[c];
+                        const color = submittedGuess.colors[c];
+                        if (color === 'green') bgClass = 'bg-wordle-green border-2 border-wordle-green tile-flip';
+                        else if (color === 'yellow') bgClass = 'bg-wordle-yellow border-2 border-wordle-yellow tile-flip';
+                        else bgClass = 'bg-wordle-gray border-2 border-wordle-gray tile-flip';
+                    } else if (isCurrentRow) {
+                        letter = currentGuess[c] || '';
+                        if (letter) {
+                            bgClass = 'bg-transparent border-2 border-wordle-borderActive';
+                            if (animateLastTile && c === currentGuess.length - 1) bgClass += ' tile-pop';
+                        }
+                    }
+
+                    tile.className = `aspect-square w-full flex items-center justify-center text-2xl sm:text-3xl font-extrabold uppercase rounded-md transition-colors duration-200 ${bgClass}`;
+                    tile.textContent = letter;
+                    rowDiv.appendChild(tile);
+                }
+                boardContainer.appendChild(rowDiv);
+            }
+        }
+
+        function renderRoom() {
+            if (!roomData || !currentUser) return;
+            const isSetter = roomData.setterId === currentUser.uid;
+            const hasP2 = !!roomData.player2;
+
+            if (roomData.status === 'setting_word') {
+                showView('setup');
+                setupRoundNum.textContent = roomData.round || 1;
+
+                if (hasP2) {
+                    p2StatusDot.className = 'w-2.5 h-2.5 rounded-full bg-wordle-green';
+                    p2StatusText.textContent = 'Both players connected!';
+                    shareCodeBox.classList.add('hidden');
+                } else {
+                    p2StatusDot.className = 'w-2.5 h-2.5 rounded-full bg-wordle-yellow animate-pulse';
+                    p2StatusText.textContent = 'Waiting for friend to join...';
+                    shareCodeBox.classList.remove('hidden');
+                }
+
+                if (isSetter) {
+                    setterFormCard.classList.remove('hidden');
+                    guesserWaitCard.classList.add('hidden');
+                } else {
+                    setterFormCard.classList.add('hidden');
+                    guesserWaitCard.classList.remove('hidden');
+                }
+            } else {
+                showView('game');
+                gameRoundNum.textContent = roomData.round || 1;
+                const remaining = Math.max(0, MAX_ATTEMPTS - (roomData.guesses?.length || 0));
+                attemptsLeft.textContent = remaining;
+
+                if (isSetter) {
+                    roleBadge.textContent = 'Word Setter';
+                    roleBadge.className = 'text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-wordle-green/20 text-wordle-green';
+                    setterSecretBanner.classList.remove('hidden');
+                    setterSecretDisplay.textContent = roomData.secretWord;
+                    keyboardContainer.classList.add('hidden');
+                    setterFooterNote.classList.toggle('hidden', roomData.status !== 'playing');
+                } else {
+                    roleBadge.textContent = 'Guesser';
+                    roleBadge.className = 'text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-wordle-yellow/20 text-wordle-yellow';
+                    setterSecretBanner.classList.add('hidden');
+                    setterFooterNote.classList.add('hidden');
+                    keyboardContainer.classList.toggle('hidden', roomData.status !== 'playing');
+                }
+
+                renderBoard();
+                updateKeyboardColors();
+
+                if (roomData.status === 'won' || roomData.status === 'lost') {
+                    resultCard.classList.remove('hidden');
+                    revealedWord.textContent = roomData.secretWord;
+                    if (roomData.status === 'won') {
+                        resultTitle.textContent = isSetter ? 'Friend Guessed It!' : 'You Win! 🎉';
+                        resultTitle.className = 'text-xl font-extrabold text-wordle-green';
+                    } else {
+                        resultTitle.textContent = isSetter ? 'You Win! (Not Guessed) 🏆' : 'Out of Chances! 😔';
+                        resultTitle.className = 'text-xl font-extrabold text-wordle-yellow';
+                    }
+                } else {
+                    resultCard.classList.add('hidden');
+                }
+            }
+        }
+
+        buildKeyboard();
+        initAuth();
+    </script>
+</body>
+</html>
